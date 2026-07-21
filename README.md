@@ -7236,3 +7236,304 @@ async def parse\_pdf\_invoice(file: UploadFile = File(...)) -> InvoiceOCRResult:
 
 Done
 
+
+
+
+# Python Project Setup — Reference Guide
+
+A practical, detailed reference for setting up a real Python project the way it's done professionally in 2025/2026 (relevant to projects like your KnowledgeAI RAG backend).
+
+---
+
+## 1. Python 3.11+ Install
+
+**Why 3.11+ specifically:**
+- 3.11 brought a major interpreter speedup (10–60% faster than 3.10 for many workloads) via the "Faster CPython" project.
+- 3.11+ has much better error messages (exact line/column of the failure, not just the line).
+- 3.12/3.13 continue the same performance track and add stricter typing features. Anything 3.11+ is considered "modern Python" for new projects.
+
+**Installing:**
+
+- **Windows:** Download from python.org, check "Add python.exe to PATH" during install. Avoid the Microsoft Store version for real dev work (it sandboxes file access in ways that break some tools).
+- **macOS:** Use [pyenv](https://github.com/pyenv/pyenv) rather than the system Python (macOS's system Python is often old and shouldn't be modified). `brew install pyenv`, then `pyenv install 3.11.9 && pyenv global 3.11.9`.
+- **Linux:** Usually available via package manager, but for version control across projects, `pyenv` is still the better choice over the distro's Python.
+
+**Why pyenv (or similar) matters:** different projects need different Python versions. `pyenv` lets you switch per-project without touching the OS's Python (which the OS itself may depend on).
+
+Verify:
+```bash
+python3 --version   # Python 3.11.9
+```
+
+---
+
+## 2. Virtual Environments (venv) — Why Isolation Matters
+
+A virtual environment is an isolated folder containing its own Python interpreter copy and its own `site-packages` (installed libraries), separate from the system Python.
+
+**Why this matters — the core problem it solves:**
+
+Without venvs, every package you `pip install` goes into one global location. Two projects on the same machine needing different versions of the same library (e.g., Project A needs `fastapi==0.95`, Project B needs `fastapi==0.115`) will **conflict** — installing one breaks the other. This is often called "dependency hell."
+
+Isolated environments mean:
+- Each project has its own exact set of dependencies at its own versions.
+- You can delete a broken environment and rebuild it in seconds without affecting anything else.
+- What works on your machine is reproducible on a teammate's or a server, because the dependency list is explicit rather than "whatever happens to be globally installed."
+- You avoid accidentally polluting or breaking your system Python, which some OS tools rely on.
+
+**Creating and using venv (built into Python, no install needed):**
+
+```bash
+# create it (do this once per project)
+python3 -m venv venv
+
+# activate it
+source venv/bin/activate      # macOS/Linux
+venv\Scripts\activate         # Windows (cmd)
+venv\Scripts\Activate.ps1     # Windows (PowerShell)
+
+# your prompt now shows (venv) — confirms you're inside it
+# install packages — they go into venv/, not system-wide
+pip install fastapi uvicorn
+
+# leave the environment
+deactivate
+```
+
+**Rule of thumb:** never install project dependencies globally with `pip install` outside a venv. Every project gets its own `venv/`. Always add `venv/` to `.gitignore` (see section 4) — it's regenerated from your dependency file, never committed.
+
+---
+
+## 3. pip, requirements.txt vs pyproject.toml
+
+### The old way: `requirements.txt`
+```
+fastapi==0.115.0
+uvicorn==0.30.6
+chromadb==0.5.5
+```
+Generated with `pip freeze > requirements.txt`, installed with `pip install -r requirements.txt`.
+
+**Problems with this approach:**
+- `pip freeze` dumps *everything* installed, including sub-dependencies of sub-dependencies — no distinction between "what I actually chose" and "what got pulled in."
+- No metadata about the project itself (name, version, author, entry points) — that historically lived in a separate `setup.py`.
+- No standard way to separate dev dependencies (pytest, linters) from runtime dependencies without a second file (`requirements-dev.txt`).
+- No lock file concept by default — two installs at different times can silently resolve to different versions.
+
+### The modern way: `pyproject.toml`
+A single, standardized file (defined by [PEP 518](https://peps.python.org/pep-0518/) and later PEPs) that holds project metadata **and** dependencies:
+
+```toml
+[project]
+name = "knowledgeai"
+version = "0.1.0"
+description = "Enterprise RAG knowledge brain"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "chromadb>=0.5",
+    "langchain>=0.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+```
+
+**Why the industry moved here:** one file replaces `setup.py` + `setup.cfg` + `requirements.txt`, it's tool-agnostic (works whether you use pip, Poetry, Hatch, or uv), and it separates "what I depend on" (loose ranges, human-edited) from "exact resolved versions" (a lock file, machine-generated).
+
+### uv and Poetry — the modern tools built around pyproject.toml
+
+- **[uv](https://docs.astral.sh/uv/)** (by Astral, makers of Ruff) is the fastest-growing choice in 2025/2026 — a single Rust-based binary that replaces pip, venv, and pip-tools, and is dramatically faster (often 10-100x) at installing/resolving packages.
+  ```bash
+  uv init                  # creates pyproject.toml
+  uv add fastapi uvicorn   # adds + installs + updates lock file
+  uv run uvicorn app:app --reload   # runs inside the managed venv automatically
+  ```
+  `uv` creates a `uv.lock` file — this is the exact, reproducible dependency snapshot (like `package-lock.json` in Node).
+
+- **[Poetry](https://python-poetry.org/)** was the earlier popular tool doing the same job (`pyproject.toml` + `poetry.lock`), still widely used, slightly slower than uv but more mature/battle-tested.
+
+**Practical recommendation:** for a new project today, use `pyproject.toml` + `uv`. It's the direction the ecosystem (and pip itself) is converging on. Plain `requirements.txt` still works fine and is completely acceptable for small scripts or quick prototypes — it's not "wrong," just less capable for anything you'll maintain over time.
+
+---
+
+## 4. Git Basics
+
+Git tracks changes to your code over time and lets you collaborate without overwriting each other's work.
+
+### Core commands
+
+```bash
+git init                     # start tracking this folder as a git repo
+git status                   # see what's changed / staged / untracked
+git add file.py               # stage a specific file
+git add .                     # stage everything (respecting .gitignore)
+git commit -m "message"       # save a snapshot of staged changes
+git log --oneline             # view commit history
+```
+
+### Branching
+A branch is an independent line of development — used so you can work on a feature without touching the stable code.
+
+```bash
+git branch                       # list branches
+git branch feature/rag-pipeline  # create a new branch
+git checkout feature/rag-pipeline    # switch to it
+git checkout -b feature/rag-pipeline # create + switch in one step
+
+git checkout main                # go back to main
+git merge feature/rag-pipeline   # bring those changes into main
+```
+
+Common convention: `main` (or `master`) is the stable branch; you branch off for each feature/fix and merge back via a pull request when working with a team.
+
+### `.gitignore`
+Tells git which files/folders to never track — critical for keeping secrets and generated files out of version control.
+
+A typical Python `.gitignore`:
+```
+venv/
+__pycache__/
+*.pyc
+.env
+*.egg-info/
+.pytest_cache/
+chroma_db/
+uploads/
+.DS_Store
+```
+
+**Why this matters concretely for your project:** `.env` holds your Gemini/OpenAI API keys — if it's not in `.gitignore`, committing it leaks your keys publicly the moment you push to GitHub. `venv/` and `chroma_db/` are large, machine-specific, and regenerable — committing them bloats the repo for no benefit.
+
+---
+
+## 5. Folder Structure: `src/` Layout vs Flat Layout
+
+### Flat layout (common in tutorials, risky in practice)
+```
+myproject/
+├── mypackage/
+│   ├── __init__.py
+│   └── core.py
+├── tests/
+└── pyproject.toml
+```
+
+### `src/` layout (recommended, industry standard for anything real)
+```
+myproject/
+├── src/
+│   └── mypackage/
+│       ├── __init__.py
+│       └── core.py
+├── tests/
+└── pyproject.toml
+```
+
+**Why `src/` layout is preferred — the concrete problem it prevents:**
+
+In a flat layout, when you run tests or scripts from the project root, Python can import `mypackage` directly from the working directory — **even if you never actually installed it** (`pip install -e .`). This masks packaging bugs: your code appears to work locally but fails for anyone who installs it properly, because you were accidentally relying on being in the right working directory rather than on the package being correctly installed.
+
+With `src/` layout, `mypackage` is *not* importable unless it's actually installed (`pip install -e .` / `uv pip install -e .`), because it's nested inside `src/` which isn't on Python's default import path. This forces you to test against the real, installed package — the same way your users/deployment will use it — catching packaging issues immediately instead of in production.
+
+This is now the layout recommended by the [Python Packaging Authority](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/) for any package meant to be installed or distributed.
+
+**For a FastAPI backend (like KnowledgeAI) specifically**, a reasonable adaptation:
+```
+knowledgeai/
+├── src/
+│   └── knowledgeai/
+│       ├── __init__.py
+│       ├── app.py
+│       ├── routes/
+│       │   ├── upload.py
+│       │   └── chat.py
+│       └── services/
+│           ├── parser.py
+│           ├── chunker.py
+│           ├── embeddings.py
+│           ├── vectordb.py
+│           ├── retriever.py
+│           └── rag.py
+├── tests/
+├── .env
+├── .gitignore
+├── pyproject.toml
+└── README.md
+```
+
+---
+
+## 6. README-Driven Development
+
+The idea: **write the README before writing the code.** You describe what the tool does, how it's used, and what its interface looks like *first* — as if it already existed — then build to match that description.
+
+**Why this works:**
+- It forces you to think through the design and the user-facing interface before getting lost in implementation details.
+- It's much cheaper to change your mind about an API/CLI/endpoint design in a paragraph of prose than after you've already coded it.
+- It doubles as your spec — once the code matches the README, you're largely done, and documentation isn't an afterthought bolted on at the end (which is how most projects end up with no docs at all).
+- For hackathons/MVPs specifically, it clarifies scope fast: if you can't describe a feature simply in the README, it's a sign the feature isn't well-defined yet.
+
+**A minimal README-driven skeleton to write before coding:**
+```markdown
+# ProjectName
+
+One-sentence description of what this does and for whom.
+
+## Why
+2-3 sentences: what problem this solves.
+
+## Usage
+Exact commands / example API calls, as if the tool already existed:
+
+    POST /upload
+    -> accepts a PDF/DOCX/PPTX file
+    -> returns { "status": "ok", "doc_id": "..." }
+
+    POST /chat
+    -> accepts { "question": "..." }
+    -> returns { "answer": "...", "sources": [...] }
+
+## Setup
+    uv sync
+    uv run uvicorn src.knowledgeai.app:app --reload
+
+## Status
+What's built, what isn't yet.
+```
+
+Then you build the code to make that README true — not the other way around.
+
+---
+
+## Putting it together — first-time setup sequence
+
+```bash
+mkdir knowledgeai && cd knowledgeai
+git init
+python3 -m venv venv
+source venv/bin/activate
+
+# write README.md first (README-driven development)
+
+uv init                                # or manually create pyproject.toml
+uv add fastapi uvicorn chromadb langchain
+
+mkdir -p src/knowledgeai/routes src/knowledgeai/services tests
+touch src/knowledgeai/__init__.py
+
+echo "venv/
+__pycache__/
+.env
+chroma_db/
+uploads/
+*.egg-info/" > .gitignore
+
+git add .
+git commit -m "Initial project scaffold"
+```
